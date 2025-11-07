@@ -6,16 +6,18 @@ import 'dotenv/config'
 
 const { Pool } = pg
 
-// 创建数据库连接池
+// 创建数据库连接池（优化版）
 const pool = new Pool({
   host: process.env.DB_HOST || 'localhost',
   port: parseInt(process.env.DB_PORT || '5432'),
   database: process.env.DB_NAME || 'speckle_lite',
   user: process.env.DB_USER || 'speckle',
   password: process.env.DB_PASSWORD || 'speckle',
-  max: 20, // 最大连接数
+  max: 50, // ⚡ 增加最大连接数（从20提升到50）
+  min: 5,  // 最小连接数
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 2000,
+  connectionTimeoutMillis: 5000, // ⚡ 增加连接超时时间
+  statement_timeout: 60000, // 60秒语句超时
 })
 
 // 连接错误处理

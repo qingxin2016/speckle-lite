@@ -420,7 +420,10 @@ def main():
     print("按 Ctrl+C 停止服务器")
     print("=" * 60)
     
-    app.run(debug=True, host='0.0.0.0', port=5000)
+    # 禁用自动重载，避免转换过程中服务器重启
+    # debug=True 保留用于显示错误信息
+    # use_reloader=False 禁用文件监控和自动重启
+    app.run(debug=True, use_reloader=False, host='0.0.0.0', port=5000)
 
 
 if __name__ == '__main__':

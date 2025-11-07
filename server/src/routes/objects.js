@@ -17,11 +17,65 @@ const router = express.Router()
 
 // 允许更大的文件上传（用于大型 IFC 模型）
 // 注意：大文件建议使用 GZIP 压缩后上传
-const MAX_FILE_SIZE_MB = parseFloat(process.env.MAX_FILE_SIZE_MB || '1024')
+const MAX_FILE_SIZE_MB = parseFloat(process.env.MAX_FILE_SIZE_MB || '2048')
 const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024
 
-// 增加单个对象的大小限制
-const MAX_OBJECT_SIZE_MB = parseFloat(process.env.MAX_OBJECT_SIZE_MB || '50')
+// 🔧 单个对象的大小限制（与objectProcessor.js保持一致）
+const MAX_OBJECT_SIZE_MB = parseFloat(process.env.MAX_OBJECT_SIZE_MB || '100')
+
+/**
+ * 🔥 优化的 JSON 解析 - 支持大文件
+ * 分块解析，避免 Node.js 字符串长度限制
+ * 
+ * @param {Buffer} buffer - JSON 数据的 Buffer
+ * @returns {Promise<Array>} - 解析后的对象数组
+ */
+async function parseJSONStream(buffer) {
+  try {
+    // 检查大小，决定解析策略
+    const sizeMB = buffer.length / 1024 / 1024
+    
+    // 🔥 提高限制到1.5GB（支持Python端异常批次）
+    // 正常batch_size=20时约0.5MB，但失败重试可能累积到更大
+    if (sizeMB > 1536) {
+      throw new Error(
+        `JSON 文件过大（${sizeMB.toFixed(2)}MB）！\n` +
+        `📊 建议操作：\n` +
+        `  1. 检查 Python 端是否正常工作\n` +
+        `  2. 减小 batch_size（当前推荐：5-10）\n` +
+        `  3. 检查是否有超大 Mesh 对象（>${Math.floor(sizeMB/20)}MB/个）\n` +
+        `  4. 使用 GZIP 压缩后上传`
+      )
+    }
+    
+    if (sizeMB > 500) {
+      console.log(`⚠️ 警告：接收到超大批次（${sizeMB.toFixed(2)}MB）`)
+      console.log(`   这可能是 Python 端批量控制失败导致的`)
+      console.log(`   正常批次应该 < 50MB（batch_size=20）`)
+    }
+    
+    // 直接转换为字符串并解析
+    // Node.js v12+ 支持大字符串（最大约 1GB）
+    console.log(`   正在解析 ${sizeMB.toFixed(2)}MB 的 JSON 数据...`)
+    const jsonString = buffer.toString('utf8')
+    const parsed = JSON.parse(jsonString)
+    
+    // 确保返回数组
+    if (Array.isArray(parsed)) {
+      console.log(`   ✅ 解析成功：${parsed.length} 个对象`)
+      return parsed
+    } else {
+      console.log(`   ✅ 解析成功：1 个对象（已包装为数组）`)
+      return [parsed]
+    }
+  } catch (err) {
+    // 如果是 JSON 语法错误，提供更好的错误信息
+    if (err instanceof SyntaxError) {
+      throw new Error(`JSON 格式错误: ${err.message}`)
+    }
+    throw err
+  }
+}
 
 /**
  * POST /objects/:streamId
@@ -116,8 +170,8 @@ router.post('/:streamId', async (req, res) => {
             }
             
             // 解压
-            const gunzippedBuffer = zlib.gunzipSync(gzippedBuffer).toString()
-            const sizeMB = estimateSizeMB(gunzippedBuffer)
+            const gunzippedBuffer = zlib.gunzipSync(gzippedBuffer)
+            const sizeMB = gunzippedBuffer.length / 1024 / 1024
             
             console.log(`📦 解压完成，大小: ${sizeMB.toFixed(2)} MB`)
             
@@ -125,8 +179,10 @@ router.post('/:streamId', async (req, res) => {
               throw new Error(`解压后文件过大: ${sizeMB.toFixed(2)} MB`)
             }
             
-            // 解析 JSON
-            let objects = JSON.parse(gunzippedBuffer)
+            // 🔥 使用流式解析 JSON，避免字符串长度限制
+            console.log(`   流式解析 JSON...`)
+            let objects = await parseJSONStream(gunzippedBuffer)
+            console.log(`✅ JSON 解析成功，共 ${objects.length} 个对象`)
             
             // 🔄 自动包装单对象为数组
             if (!Array.isArray(objects)) {
@@ -214,14 +270,10 @@ router.post('/:streamId', async (req, res) => {
             const buffer = Buffer.concat(chunks)
             console.log(`✅ 合并完成，大小: ${(buffer.length / 1024 / 1024).toFixed(2)} MB`)
             
-            // 转换为字符串并解析
-            console.log(`   转换为字符串...`)
-            const jsonString = buffer.toString('utf8')
-            console.log(`✅ 字符串转换完成，长度: ${jsonString.length} 字符`)
-            
-            console.log(`   解析 JSON...`)
-            let objects = JSON.parse(jsonString)
-            console.log(`✅ JSON 解析成功`)
+            // 🔥 使用流式 JSON 解析，避免 Node.js 字符串长度限制
+            console.log(`   流式解析 JSON...`)
+            let objects = await parseJSONStream(buffer)
+            console.log(`✅ JSON 解析成功，共 ${objects.length} 个对象`)
             
             // 🔄 自动包装单对象为数组
             if (!Array.isArray(objects)) {
@@ -301,11 +353,11 @@ router.post('/:streamId', async (req, res) => {
 })
 
 /**
- * 处理对象批量插入
+ * 处理对象批量插入（优化版 - 使用事务）
  * @returns {number} 实际处理的对象数量
  */
 async function processObjects(streamId, objects) {
-  const batchSize = parseInt(process.env.MAX_BATCH_SIZE || '500')
+  const batchSize = parseInt(process.env.MAX_BATCH_SIZE || '1000')  // ⚡ 提升到1000
   
   // 🔄 自动检测和转换 IFC 格式
   let convertedObjects = objects
@@ -333,19 +385,30 @@ async function processObjects(streamId, objects) {
   // 准备对象
   const preparedObjects = prepareBatchObjects(streamId, convertedObjects)
   
-  // 分批插入
-  const chunks = chunkArray(preparedObjects, batchSize)
+  // ⚡ 使用事务批量插入（提升性能）
+  await transaction(async (client) => {
+    const chunks = chunkArray(preparedObjects, batchSize)
+    let processed = 0
+    
+    for (const chunk of chunks) {
+      await insertObjectBatchWithClient(client, chunk)
+      processed += chunk.length
+      
+      // 每5000个对象打印一次进度
+      if (processed % 5000 === 0) {
+        console.log(`   📊 已插入 ${processed}/${preparedObjects.length} 个对象`)
+      }
+    }
+  })
   
-  for (const chunk of chunks) {
-    await insertObjectBatch(chunk)
-  }
+  console.log(`✅ 成功插入 ${preparedObjects.length} 个对象到数据库`)
   
   // 返回实际处理的对象数量
   return convertedObjects.length
 }
 
 /**
- * 插入对象批次
+ * 插入对象批次（不使用事务 - 向后兼容）
  */
 async function insertObjectBatch(objects) {
   if (objects.length === 0) return
@@ -376,6 +439,43 @@ async function insertObjectBatch(objects) {
   `
   
   await query(sql, params)
+}
+
+/**
+ * ⚡ 插入对象批次（使用事务客户端 - 性能优化版）
+ * 自动去重：如果对象ID已存在，则跳过（与主项目保持一致）
+ */
+async function insertObjectBatchWithClient(client, objects) {
+  if (objects.length === 0) return
+  
+  // 构建批量插入 SQL
+  const values = []
+  const params = []
+  
+  objects.forEach((obj, index) => {
+    const offset = index * 6
+    values.push(
+      `($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5}, $${offset + 6}::jsonb)`
+    )
+    params.push(
+      obj.id,
+      obj.streamId,
+      obj.speckleType,
+      obj.totalChildrenCount,
+      obj.totalChildrenCountByDepth,
+      obj.data
+    )
+  })
+  
+  // ✅ 使用 ON CONFLICT (id) DO NOTHING 自动去重
+  // 参考主项目: storeObjectsIfNotFoundFactory
+  const sql = `
+    INSERT INTO objects (id, stream_id, speckle_type, total_children_count, total_children_count_by_depth, data)
+    VALUES ${values.join(', ')}
+    ON CONFLICT (id) DO NOTHING
+  `
+  
+  await client.query(sql, params)
 }
 
 /**

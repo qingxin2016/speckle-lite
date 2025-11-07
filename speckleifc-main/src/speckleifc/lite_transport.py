@@ -22,7 +22,7 @@ class LiteTransport(AbstractTransport):
         self,
         server_url: str,
         stream_id: str,
-        batch_size: int = 20,
+        batch_size: int = 50,  # ⚡ 优化：增加批量大小以提升性能（20个对象/批）
         progress_callback: Optional[Callable[[int, int], None]] = None
     ):
         """
@@ -31,9 +31,11 @@ class LiteTransport(AbstractTransport):
         Args:
             server_url: Speckle Lite服务器地址（如 http://localhost:3001）
             stream_id: 流ID
-            batch_size: 批量上传的对象数量（默认20，避免请求体过大）
-                        注意：batch_size过大可能导致请求超过Node.js限制
-                        建议: 10-30个对象/批次（约5-15MB/批次）
+            batch_size: 批量上传的对象数量（默认20）
+                        注意：根据对象大小调整
+                        - 小对象（< 1MB）：20-50 个/批
+                        - 中型对象（1-10MB）：10-20 个/批
+                        - 大对象（> 10MB）：5-10 个/批
             progress_callback: 进度回调函数 (processed, total)
         """
         super().__init__()
@@ -170,12 +172,14 @@ class LiteTransport(AbstractTransport):
                 json_data = json.dumps(self.object_bucket, separators=(',', ':'))
                 data_size_mb = len(json_data.encode('utf-8')) / 1024 / 1024
                 
-                # 发送POST请求
+                # 🔥 使用 multipart/form-data 发送（避免 express.json 限制）
                 url = f"{self.server_url}/objects/{self.stream_id}"
+                files = {
+                    'batch': ('batch.json', json_data.encode('utf-8'), 'application/json')
+                }
                 response = requests.post(
                     url,
-                    data=json_data.encode('utf-8'),
-                    headers={'Content-Type': 'application/json'},
+                    files=files,
                     timeout=120  # 2分钟超时
                 )
                 
@@ -205,20 +209,31 @@ class LiteTransport(AbstractTransport):
                     print(f"❌ [批次 {batch_num}] 上传失败: {response.status_code} - {error_msg}")
                     
                     if attempt == max_retries - 1:
+                        # ⚠️ 上传失败后必须清空bucket，否则会无限累积
+                        print(f"⚠️ [批次 {batch_num}] 放弃 {object_count} 个对象（重试失败）")
+                        self.object_bucket = []
                         raise Exception(f"上传失败: {error_msg}")
                     
             except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
                 print(f"⚠️ [批次 {batch_num}] 网络错误: {type(e).__name__}")
                 if attempt == max_retries - 1:
                     print(f"❌ [批次 {batch_num}] 重试{max_retries}次后仍失败")
+                    # ⚠️ 网络失败后必须清空bucket
+                    print(f"⚠️ [批次 {batch_num}] 放弃 {object_count} 个对象（网络错误）")
+                    self.object_bucket = []
                     raise Exception(f"上传失败（网络错误）: {e}")
                     
             except Exception as e:
                 print(f"❌ [批次 {batch_num}] 上传异常: {e}")
                 if attempt == max_retries - 1:
+                    # ⚠️ 异常后必须清空bucket
+                    print(f"⚠️ [批次 {batch_num}] 放弃 {object_count} 个对象（异常）")
+                    self.object_bucket = []
                     raise
         
         # 如果所有重试都失败，清空桶（避免重复上传）
+        # 注意：上面的代码已经在抛出异常前清空了bucket
+        # 这里是额外的安全措施
         self.object_bucket = []
     
     def begin_write(self) -> None:

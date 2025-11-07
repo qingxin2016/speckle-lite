@@ -97,7 +97,7 @@ class LiteConverter:
             transport = LiteTransport(
                 server_url=self.server_url,
                 stream_id=self.stream_id,
-                batch_size=20,  # 🔧 减小批量大小避免请求体过大（每批约10-20MB）
+                batch_size=50,  # ⚡ 优化：增加批量大小以提升性能（40个对象/批）
                 progress_callback=upload_progress
             )
             

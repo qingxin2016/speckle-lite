@@ -44,7 +44,8 @@ export function estimateSizeMB(str) {
  * @returns {Object} 准备好的对象
  */
 export function prepareInsertionObject(streamId, obj) {
-  const MAX_OBJECT_SIZE_MB = parseFloat(process.env.MAX_OBJECT_SIZE_MB || '10')
+  // 🔧 提高单个对象大小限制，与主项目保持一致（默认100MB）
+  const MAX_OBJECT_SIZE_MB = parseFloat(process.env.MAX_OBJECT_SIZE_MB || '100')
   
   // 生成或验证 ID
   const id = generateObjectId(obj)
