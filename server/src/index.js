@@ -20,8 +20,9 @@ app.use(cors({
   credentials: true
 }))
 
-app.use(express.json({ limit: '50mb' }))
-app.use(express.urlencoded({ extended: true, limit: '50mb' }))
+// 增加请求体大小限制，支持大型IFC文件的批量上传
+app.use(express.json({ limit: '500mb' }))
+app.use(express.urlencoded({ extended: true, limit: '500mb' }))
 
 // 请求日志
 app.use((req, res, next) => {

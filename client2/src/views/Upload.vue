@@ -2,18 +2,42 @@
   <div class="upload-page">
     <div class="container">
       <div class="header">
-        <h1>📦 上传 JSON 文件</h1>
-        <p>上传 IFC 转换后的 JSON 文件到服务器</p>
+        <h1>📦 上传文件</h1>
+        <p>上传 IFC 或 JSON 文件到服务器</p>
       </div>
       
       <div class="server-status">
         <span class="status-dot" :class="{ online: serverOnline }"></span>
-        <span>{{ serverOnline ? '服务器在线' : '服务器离线' }}</span>
+        <span>{{ serverOnline ? 'Node.js服务器在线' : 'Node.js服务器离线' }}</span>
+      </div>
+      
+      <div class="server-status" v-if="uploadMode === 'direct'">
+        <span class="status-dot" :class="{ online: pythonServerOnline }"></span>
+        <span>{{ pythonServerOnline ? 'Python转换服务在线' : 'Python转换服务离线' }}</span>
       </div>
       
       <div class="input-group">
-        <label>🌐 服务器地址</label>
+        <label>📤 上传模式</label>
+        <div class="radio-group">
+          <label class="radio-label">
+            <input type="radio" value="json" v-model="uploadMode">
+            <span>上传JSON文件（已转换）</span>
+          </label>
+          <label class="radio-label">
+            <input type="radio" value="direct" v-model="uploadMode">
+            <span>直接上传IFC（边转换边上传）⭐推荐</span>
+          </label>
+        </div>
+      </div>
+      
+      <div class="input-group">
+        <label>🌐 Node.js服务器地址</label>
         <input type="text" v-model="serverUrl" placeholder="http://localhost:3001">
+      </div>
+      
+      <div class="input-group" v-if="uploadMode === 'direct'">
+        <label>🐍 Python转换服务地址</label>
+        <input type="text" v-model="pythonServerUrl" placeholder="http://localhost:5000">
       </div>
       
       <div class="input-group">
@@ -29,13 +53,15 @@
         @dragleave="isDragging = false"
         @drop.prevent="handleDrop"
       >
-        <div class="upload-icon">📄</div>
+        <div class="upload-icon">{{ uploadMode === 'direct' ? '🏗️' : '📄' }}</div>
         <div class="upload-text">点击或拖拽上传文件</div>
-        <div class="upload-hint">支持 .json 或 .json.gz 文件</div>
+        <div class="upload-hint">
+          {{ uploadMode === 'direct' ? '支持 .ifc 文件' : '支持 .json 或 .json.gz 文件' }}
+        </div>
         <input 
           ref="fileInput"
           type="file" 
-          accept=".json,.gz,.json.gz" 
+          :accept="uploadMode === 'direct' ? '.ifc' : '.json,.gz,.json.gz'" 
           @change="handleFileSelect"
           style="display: none"
         >
@@ -81,13 +107,15 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 const router = useRouter()
 
 const serverUrl = ref('http://localhost:3001')
+const pythonServerUrl = ref('http://localhost:5000')
 const streamId = ref('')
+const uploadMode = ref<'json' | 'direct'>('direct')  // 默认使用直接上传
 const selectedFile = ref<File | null>(null)
 const fileInput = ref<HTMLInputElement>()
 const isDragging = ref(false)
@@ -96,8 +124,10 @@ const progress = ref(0)
 const progressText = ref('')
 const logs = ref<Array<{ message: string; type: string }>>([])
 const serverOnline = ref(false)
+const pythonServerOnline = ref(false)
 
 let healthCheckInterval: number
+let eventSource: EventSource | null = null
 
 const addLog = (message: string, type = 'info') => {
   const timestamp = new Date().toLocaleTimeString()
@@ -111,17 +141,33 @@ const checkServerStatus = async () => {
   } catch {
     serverOnline.value = false
   }
+  
+  // 检查Python服务器（如果是直接上传模式）
+  if (uploadMode.value === 'direct') {
+    try {
+      const response = await fetch(`${pythonServerUrl.value}/`)
+      pythonServerOnline.value = response.ok
+    } catch {
+      pythonServerOnline.value = false
+    }
+  }
 }
+
+// 监听上传模式变化，检查服务器状态
+watch(uploadMode, () => {
+  checkServerStatus()
+})
 
 const handleFileSelect = (e: Event) => {
   const target = e.target as HTMLInputElement
   if (target.files && target.files.length > 0) {
-    selectedFile.value = target.files[0]
+    const file = target.files[0]
+    selectedFile.value = file
     if (!streamId.value) {
-      const baseName = target.files[0].name.replace('.json', '').replace(/_converted$/, '')
+      const baseName = file.name.replace('.json', '').replace('.ifc', '').replace(/_converted$/, '')
       streamId.value = `${baseName}-${Date.now()}`.substring(0, 50)
     }
-    addLog(`✅ 文件已选择: ${target.files[0].name}`, 'success')
+    addLog(`✅ 文件已选择: ${file.name}`, 'success')
   }
 }
 
@@ -129,12 +175,13 @@ const handleDrop = (e: DragEvent) => {
   isDragging.value = false
   const files = e.dataTransfer?.files
   if (files && files.length > 0) {
-    selectedFile.value = files[0]
+    const file = files[0]
+    selectedFile.value = file
     if (!streamId.value) {
-      const baseName = files[0].name.replace('.json', '').replace(/_converted$/, '')
+      const baseName = file.name.replace('.json', '').replace('.ifc', '').replace(/_converted$/, '')
       streamId.value = `${baseName}-${Date.now()}`.substring(0, 50)
     }
-    addLog(`✅ 文件已选择: ${files[0].name}`, 'success')
+    addLog(`✅ 文件已选择: ${file.name}`, 'success')
   }
 }
 
@@ -144,6 +191,108 @@ const handleUpload = async () => {
     return
   }
   
+  if (uploadMode.value === 'direct') {
+    await handleDirectUpload()
+  } else {
+    await handleJsonUpload()
+  }
+}
+
+// 直接上传IFC文件（使用Python转换服务）
+const handleDirectUpload = async () => {
+  uploading.value = true
+  logs.value = []
+  progress.value = 0
+  
+  try {
+    addLog(`🚀 直接上传IFC文件...`, 'info')
+    addLog(`   Python服务: ${pythonServerUrl.value}`, 'info')
+    addLog(`   Node.js服务: ${serverUrl.value}`, 'info')
+    
+    const formData = new FormData()
+    formData.append('file', selectedFile.value!)
+    formData.append('server_url', serverUrl.value)
+    formData.append('stream_id', streamId.value)
+    
+    // 发送上传请求
+    const response = await fetch(`${pythonServerUrl.value}/upload-direct`, {
+      method: 'POST',
+      body: formData
+    })
+    
+    if (!response.ok) {
+      throw new Error(`上传失败: ${response.statusText}`)
+    }
+    
+    const result = await response.json()
+    
+    if (!result.success) {
+      throw new Error(result.error || '上传失败')
+    }
+    
+    const jobId = result.job_id
+    addLog(`✅ 上传成功，任务ID: ${jobId}`, 'success')
+    addLog(`📡 连接进度流...`, 'info')
+    
+    // 使用SSE监听进度
+    eventSource = new EventSource(`${pythonServerUrl.value}/progress/${jobId}`)
+    
+    eventSource.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data)
+        
+        if (data.error) {
+          addLog(`❌ ${data.error}`, 'error')
+          eventSource?.close()
+          uploading.value = false
+          return
+        }
+        
+        // 更新进度
+        progress.value = data.progress || 0
+        progressText.value = data.message || '处理中...'
+        
+        if (data.message) {
+          addLog(data.message, 'info')
+        }
+        
+        // 任务完成
+        if (data.done) {
+          eventSource?.close()
+          
+          if (data.success) {
+            const result = data.result || {}
+            addLog(`✅ 转换和上传完成！`, 'success')
+            addLog(`   对象总数: ${result.object_count}`, 'success')
+            addLog(`   根对象ID: ${result.root_id}`, 'success')
+            addLog(`   耗时: ${result.duration_seconds?.toFixed(2)}秒`, 'success')
+            
+            // 创建Commit
+            createCommit(result.root_id)
+          } else {
+            addLog(`❌ 失败: ${data.error}`, 'error')
+            uploading.value = false
+          }
+        }
+      } catch (err: any) {
+        console.error('解析进度数据失败:', err)
+      }
+    }
+    
+    eventSource.onerror = () => {
+      addLog(`❌ 进度连接断开`, 'error')
+      eventSource?.close()
+      uploading.value = false
+    }
+    
+  } catch (err: any) {
+    addLog(`❌ 错误: ${err.message}`, 'error')
+    uploading.value = false
+  }
+}
+
+// 上传JSON文件（原有方式）
+const handleJsonUpload = async () => {
   uploading.value = true
   logs.value = []
   progress.value = 0
@@ -152,7 +301,7 @@ const handleUpload = async () => {
     addLog(`🚀 开始上传到: ${serverUrl.value}/objects/${streamId.value}`, 'info')
     
     const formData = new FormData()
-    formData.append('batch', selectedFile.value)
+    formData.append('batch', selectedFile.value!)
     
     const startTime = Date.now()
     
@@ -173,39 +322,13 @@ const handleUpload = async () => {
         const response = JSON.parse(xhr.responseText)
         addLog(`📦 处理了 ${response.objectsProcessed || 0} 个对象`, 'success')
         
-        addLog(`🔄 创建 Commit...`, 'info')
-        try {
-          const commitResponse = await fetch(`${serverUrl.value}/api/commits/${streamId.value}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              message: `Upload from ${selectedFile.value!.name}`,
-              author: 'Web Upload',
-              sourceApplication: 'speckle-lite-upload'
-            })
-          })
-          
-          if (commitResponse.ok) {
-            const commitData = await commitResponse.json()
-            addLog(`✅ Commit 创建成功: ${commitData.commitId}`, 'success')
-            
-            progressText.value = '✅ 上传完成！2 秒后跳转到 Viewer...'
-            
-            setTimeout(() => {
-              router.push(`/viewer?stream=${streamId.value}&server=${encodeURIComponent(serverUrl.value)}`)
-            }, 2000)
-          } else {
-            throw new Error('Commit 创建失败')
-          }
-        } catch (err: any) {
-          addLog(`⚠️  Commit 创建失败: ${err.message}`, 'error')
-          progressText.value = '⚠️  上传成功但 Commit 创建失败'
-        }
+        // 创建Commit
+        await createCommit()
       } else {
         addLog(`❌ 上传失败: ${xhr.status} ${xhr.statusText}`, 'error')
         progressText.value = '❌ 上传失败'
+        uploading.value = false
       }
-      uploading.value = false
     })
     
     xhr.addEventListener('error', () => {
@@ -223,6 +346,42 @@ const handleUpload = async () => {
   }
 }
 
+// 创建Commit
+const createCommit = async (rootObjectId?: string) => {
+  try {
+    addLog(`🔄 创建 Commit...`, 'info')
+    
+    const commitResponse = await fetch(`${serverUrl.value}/api/commits/${streamId.value}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: `Upload from ${selectedFile.value!.name}`,
+        author: 'Web Upload',
+        sourceApplication: uploadMode.value === 'direct' ? 'IFC Direct Upload' : 'JSON Upload',
+        ...(rootObjectId && { objectId: rootObjectId })
+      })
+    })
+    
+    if (commitResponse.ok) {
+      const commitData = await commitResponse.json()
+      addLog(`✅ Commit 创建成功: ${commitData.commitId}`, 'success')
+      
+      progressText.value = '✅ 上传完成！2 秒后跳转到 Viewer...'
+      
+      setTimeout(() => {
+        router.push(`/viewer?stream=${streamId.value}&server=${encodeURIComponent(serverUrl.value)}`)
+      }, 2000)
+    } else {
+      throw new Error('Commit 创建失败')
+    }
+  } catch (err: any) {
+    addLog(`⚠️  Commit 创建失败: ${err.message}`, 'error')
+    progressText.value = '⚠️  上传成功但 Commit 创建失败'
+  } finally {
+    uploading.value = false
+  }
+}
+
 onMounted(() => {
   checkServerStatus()
   healthCheckInterval = window.setInterval(checkServerStatus, 5000)
@@ -232,6 +391,9 @@ onMounted(() => {
 onUnmounted(() => {
   if (healthCheckInterval) {
     clearInterval(healthCheckInterval)
+  }
+  if (eventSource) {
+    eventSource.close()
   }
 })
 </script>
@@ -243,32 +405,32 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: 15px;
 }
 
 .container {
-  max-width: 600px;
+  max-width: 580px;
   width: 100%;
   background: white;
   border-radius: 16px;
-  padding: 40px;
+  padding: 28px 32px;
   box-shadow: 0 20px 60px rgba(0,0,0,0.3);
 }
 
 .header {
   text-align: center;
-  margin-bottom: 40px;
+  margin-bottom: 20px;
 }
 
 .header h1 {
   color: #333;
-  font-size: 32px;
-  margin-bottom: 10px;
+  font-size: 28px;
+  margin-bottom: 6px;
 }
 
 .header p {
   color: #666;
-  font-size: 16px;
+  font-size: 14px;
 }
 
 .server-status {
@@ -276,11 +438,11 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  margin-bottom: 20px;
-  padding: 10px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
   background: #f8f9ff;
-  border-radius: 8px;
-  font-size: 14px;
+  border-radius: 6px;
+  font-size: 13px;
 }
 
 .status-dot {
@@ -301,23 +463,50 @@ onUnmounted(() => {
 }
 
 .input-group {
-  margin-bottom: 20px;
+  margin-bottom: 14px;
 }
 
 label {
   display: block;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
   color: #555;
   font-weight: 500;
-  font-size: 14px;
+  font-size: 13px;
+}
+
+.radio-group {
+  display: flex;
+  gap: 16px;
+  margin-top: 6px;
+}
+
+.radio-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-weight: normal;
+  margin-bottom: 0;
+  font-size: 13px;
+}
+
+.radio-label input[type="radio"] {
+  cursor: pointer;
+  width: 16px;
+  height: 16px;
+}
+
+.radio-label span {
+  user-select: none;
 }
 
 input[type="text"] {
   width: 100%;
-  padding: 12px;
+  padding: 10px 12px;
   border: 2px solid #e0e0e0;
-  border-radius: 8px;
+  border-radius: 6px;
   font-size: 14px;
+  transition: border-color 0.2s;
 }
 
 input[type="text"]:focus {
@@ -326,14 +515,14 @@ input[type="text"]:focus {
 }
 
 .upload-area {
-  border: 3px dashed #667eea;
-  border-radius: 12px;
-  padding: 40px;
+  border: 2px dashed #667eea;
+  border-radius: 10px;
+  padding: 30px 20px;
   text-align: center;
   background: #f8f9ff;
   cursor: pointer;
   transition: all 0.3s;
-  margin-bottom: 20px;
+  margin-bottom: 14px;
 }
 
 .upload-area:hover {

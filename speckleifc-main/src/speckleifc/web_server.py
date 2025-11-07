@@ -1,29 +1,45 @@
 """
 简化的 IFC 转换 Web 服务
 支持通过浏览器上传 IFC 文件并转换为 JSON 输出
+支持直接上传到Speckle Lite服务器（使用Transport机制）
 """
 import json
 import os
 import time
 import traceback
+import threading
 from pathlib import Path
-from flask import Flask, request, render_template, send_file, jsonify
+from flask import Flask, request, render_template, send_file, jsonify, Response, stream_with_context
+from flask_cors import CORS
 from werkzeug.utils import secure_filename
 
 from speckleifc.ifc_geometry_processing import open_ifc
 from speckleifc.importer import ImportJob
 from speckleifc.standalone_converter import convert_to_json
+from speckleifc.lite_converter import LiteConverter
 
 app = Flask(__name__)
-app.config['MAX_CONTENT_LENGTH'] = 500 * 1024 * 1024  # 500MB 最大文件大小
+app.config['MAX_CONTENT_LENGTH'] = 2048 * 1024 * 1024  # 2G 最大文件大小
 app.config['UPLOAD_FOLDER'] = 'uploads'
 app.config['OUTPUT_FOLDER'] = 'outputs'
+
+# 配置CORS - 允许来自前端的跨域请求
+CORS(app, resources={
+    r"/*": {
+        "origins": ["http://localhost:3003", "http://127.0.0.1:3003"],
+        "methods": ["GET", "POST", "OPTIONS"],
+        "allow_headers": ["Content-Type"]
+    }
+})
 
 # 确保文件夹存在
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 os.makedirs(app.config['OUTPUT_FOLDER'], exist_ok=True)
 
 ALLOWED_EXTENSIONS = {'ifc'}
+
+# 进度跟踪字典 {job_id: {'progress': 0, 'message': '', 'done': False}}
+progress_tracker = {}
 
 
 def allowed_file(filename):
@@ -112,6 +128,151 @@ def upload_file():
         error_msg = f"处理失败: {str(e)}\n{traceback.format_exc()}"
         print(error_msg)
         return jsonify({'error': str(e)}), 500
+
+
+@app.route('/upload-direct', methods=['POST'])
+def upload_direct():
+    """
+    直接上传到Lite服务器（使用Transport机制）
+    支持进度跟踪
+    """
+    if 'file' not in request.files:
+        return jsonify({'error': '没有文件被上传'}), 400
+    
+    file = request.files['file']
+    
+    if file.filename == '':
+        return jsonify({'error': '没有选择文件'}), 400
+    
+    if not allowed_file(file.filename):
+        return jsonify({'error': '只支持 .ifc 文件'}), 400
+    
+    # 获取参数
+    server_url = request.form.get('server_url', 'http://localhost:3001')
+    stream_id = request.form.get('stream_id', '')
+    
+    if not stream_id:
+        return jsonify({'error': '缺少 stream_id 参数'}), 400
+    
+    try:
+        # 保存上传的文件
+        filename = secure_filename(file.filename)
+        timestamp = int(time.time())
+        
+        upload_path = os.path.join(app.config['UPLOAD_FOLDER'], f"{timestamp}_{filename}")
+        upload_path = os.path.abspath(upload_path)
+        
+        file.save(upload_path)
+        print(f"✅ 文件已保存: {upload_path}")
+        
+        # 生成任务ID
+        job_id = f"{timestamp}_{stream_id}"
+        
+        # 初始化进度跟踪
+        progress_tracker[job_id] = {
+            'progress': 0,
+            'total': 100,
+            'message': '准备开始...',
+            'done': False,
+            'success': False,
+            'result': None,
+            'error': None
+        }
+        
+        # 在后台线程中执行转换和上传
+        def convert_and_upload_thread():
+            try:
+                # 进度回调
+                def progress_callback(current, total, message):
+                    progress_tracker[job_id]['progress'] = current
+                    progress_tracker[job_id]['total'] = total
+                    progress_tracker[job_id]['message'] = message
+                
+                # 创建转换器
+                converter = LiteConverter(
+                    server_url=server_url,
+                    stream_id=stream_id,
+                    progress_callback=progress_callback
+                )
+                
+                # 执行转换和上传
+                result = converter.convert_and_upload(upload_path)
+                
+                # 更新结果
+                progress_tracker[job_id]['done'] = True
+                progress_tracker[job_id]['success'] = result.get('success', False)
+                progress_tracker[job_id]['result'] = result
+                
+                if not result.get('success'):
+                    progress_tracker[job_id]['error'] = result.get('error', '未知错误')
+                
+            except Exception as e:
+                print(f"❌ 转换失败: {e}")
+                print(traceback.format_exc())
+                progress_tracker[job_id]['done'] = True
+                progress_tracker[job_id]['success'] = False
+                progress_tracker[job_id]['error'] = str(e)
+            
+            finally:
+                # 清理上传的文件
+                try:
+                    os.remove(upload_path)
+                except:
+                    pass
+        
+        # 启动后台线程
+        thread = threading.Thread(target=convert_and_upload_thread)
+        thread.daemon = True
+        thread.start()
+        
+        # 立即返回任务ID
+        return jsonify({
+            'success': True,
+            'job_id': job_id,
+            'message': '转换任务已启动',
+            'progress_url': f'/progress/{job_id}'
+        })
+        
+    except Exception as e:
+        error_msg = f"处理失败: {str(e)}"
+        print(error_msg)
+        print(traceback.format_exc())
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/progress/<job_id>')
+def progress(job_id):
+    """
+    使用Server-Sent Events (SSE)返回进度
+    """
+    def generate():
+        # 检查任务是否存在
+        if job_id not in progress_tracker:
+            yield f"data: {json.dumps({'error': '任务不存在'})}\n\n"
+            return
+        
+        # 持续发送进度更新
+        while True:
+            progress_data = progress_tracker.get(job_id)
+            
+            if not progress_data:
+                break
+            
+            # 发送进度数据
+            yield f"data: {json.dumps(progress_data)}\n\n"
+            
+            # 如果任务完成，结束SSE流
+            if progress_data.get('done'):
+                # 延迟1秒后清理
+                time.sleep(1)
+                if job_id in progress_tracker:
+                    del progress_tracker[job_id]
+                break
+            
+            # 每0.5秒更新一次
+            time.sleep(0.5)
+    
+    return Response(stream_with_context(generate()), mimetype='text/event-stream')
 
 
 @app.route('/download/<filename>')

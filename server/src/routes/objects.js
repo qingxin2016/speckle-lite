@@ -31,8 +31,9 @@ const MAX_OBJECT_SIZE_MB = parseFloat(process.env.MAX_OBJECT_SIZE_MB || '50')
 router.post('/:streamId', async (req, res) => {
   const { streamId } = req.params
   const startTime = Date.now()
+  const contentType = req.headers['content-type'] || ''
   
-  console.log(`📤 开始上传对象到流: ${streamId}`)
+  console.log(`📤 开始上传对象到流: ${streamId}, Content-Type: ${contentType}`)
   
   // 确保流存在（如果不存在则自动创建）
   try {
@@ -48,9 +49,37 @@ router.post('/:streamId', async (req, res) => {
     return res.status(500).json({ error: '数据库错误' })
   }
   
+  // 🔥 处理 application/json 类型（来自Python LiteTransport）
+  if (contentType.includes('application/json')) {
+    try {
+      console.log(`📦 接收JSON批量对象...`)
+      const objects = req.body
+      
+      if (!Array.isArray(objects)) {
+        return res.status(400).json({ error: '数据必须是对象数组' })
+      }
+      
+      const processedCount = await processObjects(streamId, objects)
+      const duration = Date.now() - startTime
+      
+      console.log(`✅ 上传完成: ${processedCount} 个对象, 耗时: ${duration}ms`)
+      
+      return res.status(201).json({
+        success: true,
+        objectsProcessed: processedCount,
+        duration: `${duration}ms`
+      })
+      
+    } catch (err) {
+      console.error('❌ 处理JSON对象失败:', err)
+      return res.status(500).json({ error: err.message })
+    }
+  }
+  
+  // 🔥 处理 multipart/form-data 类型（原有的文件上传）
   let totalObjectsProcessed = 0
   let requestDropped = false
-  const fileProcessingPromises = [] // 🔧 收集所有文件处理的 Promise
+  const fileProcessingPromises = []
   
   const busboy = Busboy({ headers: req.headers })
   
@@ -343,7 +372,7 @@ async function insertObjectBatch(objects) {
   const sql = `
     INSERT INTO objects (id, stream_id, speckle_type, total_children_count, total_children_count_by_depth, data)
     VALUES ${values.join(', ')}
-    ON CONFLICT (id, stream_id) DO NOTHING
+    ON CONFLICT (id) DO NOTHING
   `
   
   await query(sql, params)

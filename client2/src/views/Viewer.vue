@@ -1,15 +1,8 @@
 <template>
   <div class="viewer-page">
     <div class="info-bar">
-      <h1>🎨 Speckle Viewer</h1>
       <div class="params">
         <strong>对象地址:</strong> <span class="url-text">{{ objectUrl || '加载中...' }}</span>
-      </div>
-      <div class="controls-hint">
-        💡 <strong>操作提示:</strong> 单击选中对象并显示 gizmo | 拖动 gizmo 移动对象 | 双击快速定位视角 | 鼠标拖动旋转视角 | 滚轮缩放
-      </div>
-      <div class="status" :class="status.type">
-        {{ status.message }}
       </div>
     </div>
     

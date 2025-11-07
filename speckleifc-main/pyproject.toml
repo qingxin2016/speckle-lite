@@ -10,6 +10,8 @@ dependencies = [
     "ifcopenshell>=0.8.2",
     "specklepy>=2.20.0,<3.0",
     "flask>=3.0.0",
+    "flask-cors>=4.0.0",
+    "requests>=2.31.0",
 ]
 
 [dependency-groups]
