@@ -1,0 +1,127 @@
+╔════════════════════════════════════════════════════════════╗
+║                                                            ║
+║     🐛 异步上传时序问题已修复                            ║
+║                                                            ║
+╚════════════════════════════════════════════════════════════╝
+
+问题
+════
+
+POST /api/commits/111 → 404 Not Found
+commit 表里没有插入数据
+
+原因
+════
+
+Busboy 的 finish 事件在文件异步处理完成之前触发
+导致响应时 objectsProcessed = 0，对象还没插入数据库
+
+执行顺序（错误）
+═══════════════
+
+1. Busboy 接收完文件 → 触发 finish
+2. 返回 objectsProcessed: 0  ← 错误！
+3. 前端调用 commit API
+4. 后端查询对象 → 404  ← 对象还没插入！
+5. file.on('end') 异步处理完成  ← 太晚了
+6. 对象插入数据库
+
+修复方案
+════════
+
+使用 Promise.all() 等待所有文件处理完成
+
+// 收集所有 Promise
+const fileProcessingPromises = []
+
+busboy.on('file', (fieldname, file, info) => {
+  const processingPromise = new Promise((resolve, reject) => {
+    file.on('end', async () => {
+      const count = await processObjects(streamId, objects)
+      resolve(count)
+    })
+  })
+  
+  fileProcessingPromises.push(processingPromise)
+})
+
+busboy.on('finish', async () => {
+  // 🔧 等待所有文件处理完成
+  const processedCounts = await Promise.all(fileProcessingPromises)
+  totalObjectsProcessed = processedCounts.reduce((sum, count) => sum + count, 0)
+  
+  // ✅ 现在才响应
+  res.json({ objectsProcessed: totalObjectsProcessed })
+})
+
+执行顺序（正确）
+═══════════════
+
+1. Busboy 接收完文件 → 触发 finish
+2. await Promise.all()  ← 等待处理
+3. file.on('end') 异步处理完成
+4. 对象插入数据库  ✅
+5. Promise resolve
+6. 返回 objectsProcessed: 2027  ✅ 正确！
+7. 前端调用 commit API
+8. 后端查询对象 → 找到了！  ✅
+9. 创建 commit 成功  ✅
+
+修改文件
+════════
+
+lite/server/src/routes/objects.js
+  - 添加 fileProcessingPromises 数组
+  - 将 GZIP 文件处理包装成 Promise
+  - 将 JSON 文件处理包装成 Promise
+  - 在 finish 事件中等待 Promise.all()
+
+测试验证
+════════
+
+1. 启动服务器: npm start
+2. 访问: http://localhost:3002
+3. 上传测试文件（Stream ID: 111）
+4. 观察终端输出:
+
+   期望看到:
+   ✅ 成功处理 2027 个对象
+   ✅ 上传完成: 2027 个对象  ← 正确数量
+   POST /api/commits/111
+   ✅ 创建 Commit: xxx  ← 成功！
+
+5. 检查数据库:
+   SELECT COUNT(*) FROM objects WHERE stream_id = '111';
+   → 应该是 2027
+   
+   SELECT COUNT(*) FROM commits WHERE stream_id = '111';
+   → 应该 > 0
+
+6. Viewer 应该正常加载模型
+
+文档
+════
+
+📄 详细说明: 🐛_异步上传修复.md
+📄 验证指南: ✅_修复验证指南.md
+
+状态
+════
+
+✅ 代码已修复
+✅ 文档已更新
+⏳ 等待测试验证
+
+下一步
+══════
+
+1. 重启服务器（已自动启动）
+2. 运行测试验证
+3. 确认所有测试通过
+
+═══════════════════════════════════════════════════════════
+
+             修复完成！现在可以测试了 🚀
+
+═══════════════════════════════════════════════════════════
+

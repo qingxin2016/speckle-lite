@@ -1,0 +1,250 @@
+# ==========================================
+# Speckle Lite - .gitignore
+# ==========================================
+
+# ============ Node.js ============
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json
+pnpm-debug.log*
+lerna-debug.log*
+
+# ============ Python ============
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Distribution / packaging
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+pip-wheel-metadata/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# PyInstaller
+*.manifest
+*.spec
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+.pytest_cache/
+
+# Virtual environments
+venv/
+ENV/
+env/
+.venv
+
+# Python UV lock files (keep uv.lock for reproducibility)
+# uv.lock
+
+# ============ Vue.js / Frontend ============
+# Build outputs
+client2/dist/
+client2/dist-ssr/
+client2/*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# ============ Database ============
+# PostgreSQL
+*.sql.backup
+*.dump
+
+# SQLite
+*.sqlite
+*.sqlite3
+*.db
+
+# ============ Uploaded Files ============
+# IFC files and conversions
+speckleifc-main/uploads/*
+!speckleifc-main/uploads/.gitkeep
+speckleifc-main/outputs/*
+!speckleifc-main/outputs/.gitkeep
+
+# Server uploads
+server/uploads/*
+!server/uploads/.gitkeep
+
+# Large JSON files (converted IFC)
+*.json
+!package.json
+!package-lock.json
+!tsconfig*.json
+!**/examples/**/*.json
+
+# Compressed files
+*.gz
+*.zip
+*.tar
+*.7z
+
+# ============ Environment & Config ============
+.env
+.env.local
+.env.*.local
+.env.production
+.env.development
+*.env.txt
+!env.example.txt
+
+# ============ Logs ============
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# ============ OS Files ============
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+*.stackdump
+[Dd]esktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+# Linux
+*~
+.directory
+.Trash-*
+
+# ============ IDE / Editor ============
+# VSCode
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json.example
+
+# JetBrains
+.idea/
+*.iml
+*.iws
+*.ipr
+out/
+
+# Sublime Text
+*.sublime-project
+*.sublime-workspace
+
+# Vim
+*.swp
+*.swo
+*~
+
+# ============ Build / Temp Files ============
+*.tmp
+*.temp
+tmp/
+temp/
+.cache/
+.parcel-cache/
+
+# ============ Documentation (Generated) ============
+# Keep markdown files, but ignore generated docs
+# docs/api/generated/
+
+# ============ Test Coverage ============
+coverage/
+.nyc_output/
+
+# ============ Misc ============
+# Lock files (optional - uncomment if needed)
+# yarn.lock
+# pnpm-lock.yaml
+
+# Backup files
+*.bak
+*.backup
+*.old
+
+# Debug files
+debug.log
+error.log
+
+# ===========================================
+# Project-Specific Ignores
+# ===========================================
+
+# Large IFC test files
+**/*.ifc
+!speckleifc-main/src/ifc-dotnet/ifcs/example.ifc
+!speckleifc-main/src/ifc-dotnet/ifcs/small.ifc
+
+# Batch processing scripts outputs
+*_part*.json
+*_part*.json.gz
+
+# Python bytecode in specific directories
+server/src/**/__pycache__/
+speckleifc-main/src/**/__pycache__/
+
+# Node.js build artifacts
+server/dist/
+client2/dist/
+
+# Python compiled extensions
+speckleifc-main/**/*.so
+speckleifc-main/**/*.dylib
+speckleifc-main/**/*.dll
+
+# Temporary conversion files
+speckleifc-main/temp_*
+server/temp_*
+
+# ===========================================
+# Keep These Files
+# ===========================================
+!.gitignore
+!.gitkeep
+!README.md
+!LICENSE
+!*.example.*
+

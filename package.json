@@ -1,0 +1,13 @@
+{
+  "name": "speckle-lite-tools",
+  "version": "1.0.0",
+  "description": "Tools for processing large IFC/JSON files",
+  "scripts": {
+    "split": "node split-large-json.cjs",
+    "compress": "node compress-json.cjs"
+  },
+  "dependencies": {
+    "stream-json": "^1.8.0"
+  }
+}
+

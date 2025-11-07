@@ -1,0 +1,116 @@
+[
+  {
+    "id": "root123abc456def789012345678901",
+    "speckle_type": "Objects.BuiltElements.Revit.RevitInstance",
+    "name": "示例建筑模型",
+    "category": "Building",
+    "totalChildrenCount": 5,
+    "__closure": {
+      "wall1abc456def789012345678901a": 1,
+      "wall2abc456def789012345678901b": 1,
+      "mesh1abc456def789012345678901c": 2,
+      "mesh2abc456def789012345678901d": 2,
+      "matl1abc456def789012345678901e": 3
+    },
+    "elements": [
+      {"referencedId": "wall1abc456def789012345678901a"},
+      {"referencedId": "wall2abc456def789012345678901b"}
+    ],
+    "units": "meters"
+  },
+  {
+    "id": "wall1abc456def789012345678901a",
+    "speckle_type": "Objects.BuiltElements.Wall",
+    "name": "墙体 1",
+    "height": 3.0,
+    "width": 5.0,
+    "totalChildrenCount": 1,
+    "__closure": {
+      "mesh1abc456def789012345678901c": 1
+    },
+    "displayValue": [
+      {"referencedId": "mesh1abc456def789012345678901c"}
+    ]
+  },
+  {
+    "id": "wall2abc456def789012345678901b",
+    "speckle_type": "Objects.BuiltElements.Wall",
+    "name": "墙体 2",
+    "height": 3.0,
+    "width": 4.0,
+    "totalChildrenCount": 1,
+    "__closure": {
+      "mesh2abc456def789012345678901d": 1
+    },
+    "displayValue": [
+      {"referencedId": "mesh2abc456def789012345678901d"}
+    ]
+  },
+  {
+    "id": "mesh1abc456def789012345678901c",
+    "speckle_type": "Objects.Geometry.Mesh",
+    "vertices": [
+      0, 0, 0,
+      5, 0, 0,
+      5, 0, 3,
+      0, 0, 3,
+      0, 0.2, 0,
+      5, 0.2, 0,
+      5, 0.2, 3,
+      0, 0.2, 3
+    ],
+    "faces": [
+      4, 0, 1, 2, 3,
+      4, 4, 5, 6, 7,
+      4, 0, 1, 5, 4,
+      4, 1, 2, 6, 5,
+      4, 2, 3, 7, 6,
+      4, 3, 0, 4, 7
+    ],
+    "colors": [],
+    "textureCoordinates": [],
+    "totalChildrenCount": 1,
+    "__closure": {
+      "matl1abc456def789012345678901e": 1
+    },
+    "renderMaterial": {"referencedId": "matl1abc456def789012345678901e"}
+  },
+  {
+    "id": "mesh2abc456def789012345678901d",
+    "speckle_type": "Objects.Geometry.Mesh",
+    "vertices": [
+      5, 0, 0,
+      9, 0, 0,
+      9, 0, 3,
+      5, 0, 3,
+      5, 0.2, 0,
+      9, 0.2, 0,
+      9, 0.2, 3,
+      5, 0.2, 3
+    ],
+    "faces": [
+      4, 0, 1, 2, 3,
+      4, 4, 5, 6, 7,
+      4, 0, 1, 5, 4,
+      4, 1, 2, 6, 5,
+      4, 2, 3, 7, 6,
+      4, 3, 0, 4, 7
+    ],
+    "colors": [],
+    "textureCoordinates": [],
+    "totalChildrenCount": 0,
+    "__closure": null
+  },
+  {
+    "id": "matl1abc456def789012345678901e",
+    "speckle_type": "Objects.Other.RenderMaterial",
+    "name": "混凝土",
+    "diffuse": -3355444,
+    "emissive": 0,
+    "opacity": 1.0,
+    "metalness": 0.0,
+    "roughness": 0.8,
+    "totalChildrenCount": 0
+  }
+]
+
